@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseAmount,formatAmount,validDate,validateEntry,parseBackup,backupData,mergeEntries,summarize,filterEntries,categoryTotals,csvData,escapeHtml,PROFILE,CATEGORIES} from '../ledger-core.js';
+const row=(extra={})=>({id:'sample-1',title:'星力強化',type:'expense',currency:'MESO',amount:'120000000',date:'2026-12-08',category:'星力強化',note:'',createdAt:1,...extra});
+test('新臺幣與億／萬楓幣以整數精確保存，不使用浮點換算',()=>{
+ assert.equal(parseAmount('0.29','TWD'),'29');assert.equal(parseAmount('1,280.50','TWD'),'128050');
+ assert.equal(parseAmount('1.23456789','MESO','100000000'),'123456789');assert.equal(parseAmount('2.5','MESO','10000'),'25000');
+ assert.equal(parseAmount('999999999999999999','MESO'),'999999999999999999');
+ for(const value of ['0','-10','1e8','NaN','Infinity','1,2','1.001'])assert.throws(()=>parseAmount(value,'TWD'));
+ assert.throws(()=>parseAmount('1.5','MESO','1'));assert.throws(()=>parseAmount('0.000000001','MESO','100000000'));
+});
+test('收支分幣別統計，即使總和超過 JS 安全整數也保持正確',()=>{
+ const rows=[row({amount:'999999999999999999'}),row({id:'b',amount:'999999999999999999'}),row({id:'c',type:'income',amount:'200000000'}),row({id:'d',currency:'TWD',amount:'10050'})];
+ assert.deepEqual(summarize(rows,'MESO'),{expense:1999999999999999998n,income:200000000n,net:1999999999799999998n});
+ assert.equal(summarize(rows,'TWD').net,10050n);assert.equal(summarize([row({type:'income'})],'MESO').net,-120000000n);
+ assert.equal(categoryTotals(rows,'TWD')[0].amount,10050n);
+});
+test('備份可還原，匯入合併保留原紀錄、拒絕損壞格式與重複 ID',()=>{
+ const original=row();assert.deepEqual(parseBackup(backupData([original])),[original]);
+ const changed=row({title:'不該覆蓋'}),added=row({id:'new'});const merged=mergeEntries([original],[changed,added]);
+ assert.equal(merged.added,1);assert.equal(merged.skipped,1);assert.equal(merged.entries[0].title,original.title);
+ assert.throws(()=>parseBackup(backupData([original,original])));
+ for(const data of [{version:2,character:PROFILE,entries:[]},{version:1,character:{name:'別人'},entries:[]},{version:1,character:PROFILE,entries:[{...original,amount:120000000}]},{version:1,character:PROFILE,entries:[{...original,date:'2026-02-30'}]}])assert.throws(()=>parseBackup(JSON.stringify(data)));
+ assert.throws(()=>parseBackup('{oops'));assert.throws(()=>validateEntry({...original,id:'<script>'}));assert.throws(()=>validateEntry({...original,category:'不存在'}));
+});
+test('搜尋、月份、分類和幣別篩選會作用在同一組紀錄',()=>{
+ const rows=[row(),row({id:'cash',title:'買武器',currency:'TWD',date:'2026-11-08'}),row({id:'sale',type:'income',note:'朋友交易',date:'2026-12-09'})];
+ assert.equal(filterEntries(rows,{month:'2026-12',currency:'MESO'}).length,2);
+ assert.deepEqual(filterEntries(rows,{query:'朋友',type:'income'}).map(r=>r.id),['sale']);
+ assert.equal(filterEntries(rows,{month:'2026-11',currency:'MESO'}).length,0);
+ assert.deepEqual(filterEntries(rows).map(r=>r.id),['sale','sample-1','cash']);
+});
+test('正確顯示負淨花費、超大楓幣數字及新臺幣分',()=>{
+ assert.equal(formatAmount(128050n,'TWD'),'NT$ 1,280.50');assert.equal(formatAmount(-29n,'TWD'),'−NT$ 0.29');
+ assert.equal(formatAmount(123456789n,'MESO',{compact:true}),'1.23 億');assert.equal(formatAmount(25000n,'MESO',{compact:true}),'2.5 萬');
+ assert.equal(formatAmount(100000001n,'MESO'),'100,000,001');assert.equal(validDate('2026-02-30'),false);assert.equal(validDate('2028-02-29'),true);
+});
+test('使用者文字不會成為 HTML；匯出 CSV 保護試算表公式',()=>{
+ assert.equal(escapeHtml('<img src=x onerror="alert(1)">'),'&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
+ const csv=csvData([row({title:'=1+1',note:'\t@SUM(1,2)',currency:'TWD',amount:'10050'})]);
+ assert.ok(csv.includes('"\'=1+1"'));assert.ok(csv.includes('"\'\t@SUM(1,2)"'));assert.ok(csv.includes('"100.50"'));assert.ok(csv.startsWith('\uFEFF'));
+});
