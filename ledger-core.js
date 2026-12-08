@@ -1,4 +1,7 @@
-export const CATEGORIES=['裝備購入','星力強化','潛能／附加','卷軸／恢復','外觀／寵物','消耗／練功','交易／手續費','其他'];
+export const CATEGORIES=['裝備','美髮','整形','點裝','通行證','萌獸','賭博'];
+const LEGACY_CATEGORIES=['裝備購入','星力強化','潛能／附加','卷軸／恢復','外觀／寵物','消耗／練功','交易／手續費','其他'];
+const LEGACY_EQUIPMENT=['裝備購入','星力強化','潛能／附加','卷軸／恢復'];
+export function normalizeCategory(category){return LEGACY_EQUIPMENT.includes(category)?'裝備':category;}
 export const STORAGE_KEY='maple-sumiti-ledger:v1';
 export const PROFILE={name:'蘇迷媞',job:'蕾媞',server:'挑戰者',level:281,snapshot:'2026-12-08',url:'https://maple-kit.com/character/%E8%98%87%E8%BF%B7%E5%AA%9E'};
 export const LIMIT=10000;
@@ -27,10 +30,10 @@ export function formatAmount(amount,currency,{compact=false}={}){
 export function validateEntry(row){
   if(!row||typeof row!=='object'||typeof row.id!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(row.id))throw Error('紀錄編號不正確。');
   if(typeof row.title!=='string'||!row.title.trim()||row.title.length>80)throw Error('項目需為 1–80 字。');
-  if(!['expense','income'].includes(row.type)||!['TWD','MESO'].includes(row.currency)||!CATEGORIES.includes(row.category))throw Error('紀錄的類型、幣別或分類不正確。');
+  if(!['expense','income'].includes(row.type)||!['TWD','MESO'].includes(row.currency)||![...CATEGORIES,...LEGACY_CATEGORIES].includes(row.category))throw Error('紀錄的類型、幣別或分類不正確。');
   if(typeof row.amount!=='string'||!/^\d{1,18}$/.test(row.amount)||BigInt(row.amount)<=0n)throw Error('金額資料不正確。');
   if(!validDate(row.date)||typeof row.note!=='string'||row.note.length>300||!Number.isSafeInteger(row.createdAt)||row.createdAt<0)throw Error('日期或備註資料不正確。');
-  return {id:row.id,title:row.title.trim(),type:row.type,currency:row.currency,amount:BigInt(row.amount).toString(),category:row.category,date:row.date,note:row.note,createdAt:row.createdAt};
+  return {id:row.id,title:row.title.trim(),type:row.type,currency:row.currency,amount:BigInt(row.amount).toString(),category:normalizeCategory(row.category),date:row.date,note:row.note,createdAt:row.createdAt};
 }
 export function parseBackup(text){
   if(typeof text!=='string'||text.length>5000000)throw Error('備份檔案過大。');
@@ -52,7 +55,7 @@ export function summarize(entries,currency){
 export function filterEntries(entries,{month='',query='',category='',currency='',type=''}={}){
   const q=query.toLocaleLowerCase('zh-TW');return entries.filter(r=>(!month||r.date.startsWith(month))&&(!category||r.category===category)&&(!currency||r.currency===currency)&&(!type||r.type===type)&&(!q||(r.title+' '+r.note).toLocaleLowerCase('zh-TW').includes(q))).sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt-a.createdAt||a.id.localeCompare(b.id));
 }
-export function categoryTotals(entries,currency){return CATEGORIES.map(category=>({category,amount:entries.filter(r=>r.currency===currency&&r.type==='expense'&&r.category===category).reduce((s,r)=>s+BigInt(r.amount),0n)})).filter(r=>r.amount>0n).sort((a,b)=>a.amount>b.amount?-1:a.amount<b.amount?1:0);}
+export function categoryTotals(entries,currency){const categories=[...CATEGORIES,...new Set(entries.map(r=>r.category).filter(c=>!CATEGORIES.includes(c)))];return categories.map(category=>({category,amount:entries.filter(r=>r.currency===currency&&r.type==='expense'&&r.category===category).reduce((s,r)=>s+BigInt(r.amount),0n)})).filter(r=>r.amount>0n).sort((a,b)=>a.amount>b.amount?-1:a.amount<b.amount?1:0);}
 export const escapeHtml=value=>String(value).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 export function csvData(entries){
   const quote=value=>{let text=String(value);if(/^[\s]*[=+@-]/.test(text))text="'"+text;return '"'+text.replaceAll('"','""')+'"';};

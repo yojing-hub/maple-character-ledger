@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {handleApi} from '../cloud/server.js';import {openTestDatabase} from './d1-adapter.mjs';
 const origin='https://example.test';
-const row=(extra={})=>({id:'entry-1',title:'星力測試',type:'expense',currency:'MESO',amount:'125000000',date:'2026-12-08',category:'星力強化',note:'',createdAt:1,...extra});
+const row=(extra={})=>({id:'entry-1',title:'星力測試',type:'expense',currency:'MESO',amount:'125000000',date:'2026-12-08',category:'裝備',note:'',createdAt:1,...extra});
 function client(env,user){return async(body,extra={})=>{const headers={...user?{'oai-authenticated-user-id':user,'oai-authenticated-user-email':user+'@example.test'}:{},...body?{Origin:origin,'Content-Type':'application/json'}:{},...extra};const r=await handleApi(new Request(origin+'/api/entries',{method:body?'POST':'GET',headers,...body?{body:JSON.stringify(body)}:{}}),env);return {status:r.status,data:await r.json()};};}
 test('同一帳號的兩台裝置可讀取雲端更新、其他帳號完全隔離',async()=>{
  const DB=openTestDatabase();const env={DB};const deviceA=client(env,'alice'),deviceB=client(env,'alice'),bob=client(env,'bob');
@@ -31,4 +31,13 @@ test('匯入合併、驗證與同源要求',async()=>{
  assert.equal((await a({type:'upsert',entry:row({id:'bad',amount:'-1'}),expectedVersion:0})).status,400);
  assert.equal((await a({type:'delete',id:'second',expectedVersion:1},{Origin:'https://wrong.example'})).status,403);
  assert.equal((await a({type:'upsert',entry:row({id:'third'}),expectedVersion:0,owner:'someone-else'})).status,200);assert.equal((await client({DB},'someone-else')()).data.entries.length,0);DB.close();
+});
+
+test('讀取舊雲端紀錄會顯示新分類，版本與金額不變',async()=>{
+ const DB=openTestDatabase();const legacy=row({category:'裝備購入',amount:'1650000'});
+ await DB.prepare('INSERT INTO maple_entries (owner,id,payload,revision,deleted) VALUES (?,?,?,?,0)').bind('alice',legacy.id,JSON.stringify(legacy),7).run();
+ const a=client({DB},'alice');const read=(await a()).data;
+ assert.equal(read.entries[0].category,'裝備');assert.equal(read.entries[0].amount,'1650000');assert.equal(read.versions[legacy.id],7);
+ assert.equal((await a({type:'upsert',entry:row({id:'old-other',category:'其他'}),expectedVersion:0})).status,400);
+ DB.close();
 });

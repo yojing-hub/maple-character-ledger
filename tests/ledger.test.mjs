@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseAmount,formatAmount,validDate,validateEntry,parseBackup,backupData,mergeEntries,summarize,filterEntries,categoryTotals,csvData,escapeHtml,PROFILE,CATEGORIES} from '../ledger-core.js';
-const row=(extra={})=>({id:'sample-1',title:'星力強化',type:'expense',currency:'MESO',amount:'120000000',date:'2026-12-08',category:'星力強化',note:'',createdAt:1,...extra});
+const row=(extra={})=>({id:'sample-1',title:'星力強化',type:'expense',currency:'MESO',amount:'120000000',date:'2026-12-08',category:'裝備',note:'',createdAt:1,...extra});
 test('新臺幣與億／萬楓幣以整數精確保存，不使用浮點換算',()=>{
  assert.equal(parseAmount('0.29','TWD'),'29');assert.equal(parseAmount('1,280.50','TWD'),'128050');
  assert.equal(parseAmount('1.23456789','MESO','100000000'),'123456789');assert.equal(parseAmount('2.5','MESO','10000'),'25000');
@@ -39,4 +39,14 @@ test('使用者文字不會成為 HTML；匯出 CSV 保護試算表公式',()=>{
  assert.equal(escapeHtml('<img src=x onerror="alert(1)">'),'&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
  const csv=csvData([row({title:'=1+1',note:'\t@SUM(1,2)',currency:'TWD',amount:'10050'})]);
  assert.ok(csv.includes('"\'=1+1"'));assert.ok(csv.includes('"\'\t@SUM(1,2)"'));assert.ok(csv.includes('"100.50"'));assert.ok(csv.startsWith('\uFEFF'));
+});
+
+test('七個新分類及舊備份相容，不改動金額與紀錄編號',()=>{
+ assert.deepEqual(CATEGORIES,['裝備','美髮','整形','點裝','通行證','萌獸','賭博']);
+ for(const category of ['裝備購入','星力強化','潛能／附加','卷軸／恢復']){
+  const legacy=row({category,amount:'1650000',note:'原備註'});const normalized=parseBackup(backupData([legacy]))[0];
+  assert.equal(normalized.category,'裝備');assert.equal(normalized.amount,legacy.amount);assert.equal(normalized.id,legacy.id);assert.equal(normalized.note,legacy.note);
+ }
+ for(const category of CATEGORIES)assert.equal(validateEntry(row({category})).category,category);
+ const unknown=validateEntry(row({category:'其他'}));assert.equal(unknown.category,'其他');assert.equal(categoryTotals([unknown],'MESO')[0].amount,120000000n);
 });

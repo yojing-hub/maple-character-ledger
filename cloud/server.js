@@ -1,4 +1,4 @@
-import {validateEntry,LIMIT} from '../ledger-core.js';
+import {validateEntry,LIMIT,CATEGORIES} from '../ledger-core.js';
 const response=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'}});
 const changes=result=>Number(result.meta?.changes||0);
 export async function handleApi(request,env){
@@ -8,7 +8,7 @@ export async function handleApi(request,env){
   try{
     if(request.method==='GET'){
       const result=await env.DB.prepare('SELECT payload,revision FROM maple_entries WHERE owner=? AND deleted=0').bind(owner).all();
-      const rows=result.results||[];return response({entries:rows.map(r=>JSON.parse(r.payload)),versions:Object.fromEntries(rows.map(r=>[JSON.parse(r.payload).id,r.revision]))});
+      const rows=result.results||[];return response({entries:rows.map(r=>validateEntry(JSON.parse(r.payload))),versions:Object.fromEntries(rows.map(r=>[JSON.parse(r.payload).id,r.revision]))});
     }
     if(request.method!=='POST')return response({error:'不支援此操作。'},405);
     if(request.headers.get('origin')!==new URL(request.url).origin)return response({error:'來源不符。'},403);
@@ -33,7 +33,7 @@ export async function handleApi(request,env){
     }
     if(!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion<0)return response({error:'缺少紀錄版本，請重新整理。'},400);
     if(body.type==='upsert'){
-      const row=validateEntry(body.entry);let result;
+      const row=validateEntry(body.entry);if(!CATEGORIES.includes(row.category))return response({error:'請選擇新的分類。'},400);let result;
       if(body.expectedVersion===0)result=await env.DB.prepare('INSERT INTO maple_entries (owner,id,payload,revision,deleted) SELECT ?,?,?,1,0 WHERE (SELECT COUNT(*) FROM maple_entries WHERE owner=?) < ? ON CONFLICT(owner,id) DO NOTHING').bind(owner,row.id,JSON.stringify(row),owner,LIMIT).run();
       else result=await env.DB.prepare('UPDATE maple_entries SET payload=?,revision=revision+1 WHERE owner=? AND id=? AND revision=? AND deleted=0').bind(JSON.stringify(row),owner,row.id,body.expectedVersion).run();
       if(!changes(result))return response({error:'其他裝置已更新這筆紀錄，請重新開啟後修改。'},409);
