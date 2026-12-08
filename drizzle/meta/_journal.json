@@ -1,1 +1,1 @@
-{"version":"7","dialect":"sqlite","entries":[{"idx":0,"version":"6","when":1796662800000,"tag":"0000_cloud_ledger","breakpoints":true}]}
+{"version":"7","dialect":"sqlite","entries":[{"idx":0,"version":"6","when":1796662800000,"tag":"0000_cloud_ledger","breakpoints":true},{"idx":1,"version":"6","when":1796709600000,"tag":"0001_characters","breakpoints":true}]}

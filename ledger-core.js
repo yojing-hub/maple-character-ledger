@@ -5,6 +5,13 @@ export function normalizeCategory(category){return LEGACY_EQUIPMENT.includes(cat
 export const STORAGE_KEY='maple-sumiti-ledger:v1';
 export const PROFILE={name:'蘇迷媞',job:'蕾媞',server:'挑戰者',level:281,snapshot:'2026-12-08',url:'https://maple-kit.com/character/%E8%98%87%E8%BF%B7%E5%AA%9E'};
 export const LIMIT=10000;
+export const DEFAULT_CHARACTER={id:'sumiti',name:'蘇迷媞'};
+export function characterId(row){return row.characterId||DEFAULT_CHARACTER.id;}
+export function characterEntries(entries,id){return entries.filter(row=>characterId(row)===id);}
+export function validateCharacter(value){
+  if(!value||typeof value.id!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(value.id)||typeof value.name!=='string'||!value.name.trim()||value.name.trim().length>30)throw Error('角色名稱需為 1–30 字。');
+  return {id:value.id,name:value.name.trim()};
+}
 export function taipeiToday(){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Taipei'}).format(new Date());}
 export function validDate(date){return typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date;}
 export function parseAmount(input,currency,unit='1'){
@@ -28,20 +35,22 @@ export function formatAmount(amount,currency,{compact=false}={}){
   return `${sign}${n.toLocaleString('zh-TW')}`;
 }
 export function validateEntry(row){
+  if(row?.characterId!==undefined&&(typeof row.characterId!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(row.characterId)))throw Error('紀錄的角色不正確。');
   if(!row||typeof row!=='object'||typeof row.id!=='string'||!/^[a-zA-Z0-9_-]{1,80}$/.test(row.id))throw Error('紀錄編號不正確。');
   if(typeof row.title!=='string'||!row.title.trim()||row.title.length>80)throw Error('項目需為 1–80 字。');
   if(!['expense','income'].includes(row.type)||!['TWD','MESO'].includes(row.currency)||![...CATEGORIES,...LEGACY_CATEGORIES].includes(row.category))throw Error('紀錄的類型、幣別或分類不正確。');
   if(typeof row.amount!=='string'||!/^\d{1,18}$/.test(row.amount)||BigInt(row.amount)<=0n)throw Error('金額資料不正確。');
   if(!validDate(row.date)||typeof row.note!=='string'||row.note.length>300||!Number.isSafeInteger(row.createdAt)||row.createdAt<0)throw Error('日期或備註資料不正確。');
-  return {id:row.id,title:row.title.trim(),type:row.type,currency:row.currency,amount:BigInt(row.amount).toString(),category:normalizeCategory(row.category),date:row.date,note:row.note,createdAt:row.createdAt};
+  return {id:row.id,title:row.title.trim(),type:row.type,currency:row.currency,amount:BigInt(row.amount).toString(),category:normalizeCategory(row.category),date:row.date,note:row.note,createdAt:row.createdAt,...row.characterId?{characterId:row.characterId}:{}};
 }
-export function parseBackup(text){
+export function parseBackup(text,character=DEFAULT_CHARACTER){
   if(typeof text!=='string'||text.length>5000000)throw Error('備份檔案過大。');
   const data=JSON.parse(text);
-  if(!data||data.version!==1||data.character?.name!==PROFILE.name||!Array.isArray(data.entries)||data.entries.length>LIMIT)throw Error('這不是蘇迷媞帳本的有效備份。');
-  const entries=data.entries.map(validateEntry);if(new Set(entries.map(r=>r.id)).size!==entries.length)throw Error('備份內含重複紀錄編號。');return entries;
+  const matching=data?.version===1?character.id===DEFAULT_CHARACTER.id&&data.character?.name===PROFILE.name:data?.version===2&&data.character?.id===character.id;
+  if(!matching||!Array.isArray(data.entries)||data.entries.length>LIMIT)throw Error('備份不屬於目前角色，請先切換角色。');
+  const entries=data.entries.map(validateEntry);if(entries.some(row=>characterId(row)!==character.id))throw Error('備份含有其他角色的紀錄。');if(new Set(entries.map(r=>r.id)).size!==entries.length)throw Error('備份內含重複紀錄編號。');return entries;
 }
-export function backupData(entries){return JSON.stringify({version:1,character:PROFILE,exportedAt:new Date().toISOString(),entries},null,2);}
+export function backupData(entries,character){return JSON.stringify({version:character?2:1,character:character||PROFILE,exportedAt:new Date().toISOString(),entries},null,2);}
 export function mergeEntries(current,incoming){
   const ids=new Set(current.map(r=>r.id));const added=incoming.filter(r=>!ids.has(r.id));
   if(current.length+added.length>LIMIT)throw Error(`最多保存 ${LIMIT.toLocaleString()} 筆紀錄。`);

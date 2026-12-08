@@ -2,6 +2,7 @@ import http from 'node:http';import {DatabaseSync} from 'node:sqlite';import {re
 import {wrapDatabase} from '../tests/d1-adapter.mjs';import worker from '../dist/server/index.js';
 const databasePath=path.resolve('../../work/maple-cloud-preview.sqlite');mkdirSync(path.dirname(databasePath),{recursive:true});const database=new DatabaseSync(databasePath);
 if(!database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='maple_entries'").get())database.exec(readFileSync('drizzle/0000_cloud_ledger.sql','utf8'));
+database.exec(readFileSync('drizzle/0001_characters.sql','utf8'));
 const env={DB:wrapDatabase(database)};
 http.createServer(async(req,res)=>{try{
  const headers=new Headers();for(const [key,value] of Object.entries(req.headers))if(value)headers.set(key,String(value));

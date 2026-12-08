@@ -2,6 +2,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 export function openTestDatabase(filename=':memory:'){
  const database=new DatabaseSync(filename);database.exec(readFileSync(new URL('../drizzle/0000_cloud_ledger.sql',import.meta.url),'utf8'));
+ database.exec(readFileSync(new URL('../drizzle/0001_characters.sql',import.meta.url),'utf8'));
  return wrapDatabase(database);
 }
 export function wrapDatabase(database){

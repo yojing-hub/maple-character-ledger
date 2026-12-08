@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseAmount,formatAmount,validDate,validateEntry,parseBackup,backupData,mergeEntries,summarize,filterEntries,categoryTotals,csvData,escapeHtml,PROFILE,CATEGORIES} from '../ledger-core.js';
+import {parseAmount,formatAmount,validDate,validateEntry,parseBackup,backupData,mergeEntries,summarize,filterEntries,categoryTotals,csvData,escapeHtml,PROFILE,CATEGORIES,DEFAULT_CHARACTER,characterEntries} from '../ledger-core.js';
 const row=(extra={})=>({id:'sample-1',title:'星力強化',type:'expense',currency:'MESO',amount:'120000000',date:'2026-12-08',category:'裝備',note:'',createdAt:1,...extra});
+
+test('多角色統計與備份隔離，舊備份仍可還原到蘇迷媞',()=>{
+ const second={id:'second-role',name:'第二隻角色'};
+ const legacy=row(),extra=row({id:'new',characterId:second.id,amount:'500000000'});
+ const entries=[legacy,extra];
+ assert.equal(summarize(characterEntries(entries,DEFAULT_CHARACTER.id),'MESO').expense,120000000n);
+ assert.equal(summarize(characterEntries(entries,second.id),'MESO').expense,500000000n);
+ assert.deepEqual(parseBackup(backupData([legacy])),[legacy]);
+ assert.deepEqual(parseBackup(backupData([extra],second),second),[extra]);
+ assert.deepEqual(parseBackup(backupData([legacy],DEFAULT_CHARACTER)),[legacy]);
+ assert.throws(()=>parseBackup(backupData([legacy]),second));
+ assert.throws(()=>parseBackup(backupData([extra],second)));
+ assert.throws(()=>parseBackup(backupData(entries,second),second));
+ assert.throws(()=>validateEntry(row({characterId:'<script>'})));
+});
 test('新臺幣與億／萬楓幣以整數精確保存，不使用浮點換算',()=>{
  assert.equal(parseAmount('0.29','TWD'),'29');assert.equal(parseAmount('1,280.50','TWD'),'128050');
  assert.equal(parseAmount('1.23456789','MESO','100000000'),'123456789');assert.equal(parseAmount('2.5','MESO','10000'),'25000');

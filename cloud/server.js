@@ -1,4 +1,4 @@
-import {validateEntry,LIMIT,CATEGORIES} from '../ledger-core.js';
+import {validateEntry,LIMIT,CATEGORIES,DEFAULT_CHARACTER,characterId,validateCharacter} from '../ledger-core.js';
 const response=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'}});
 const changes=result=>Number(result.meta?.changes||0);
 export async function handleApi(request,env){
@@ -6,9 +6,12 @@ export async function handleApi(request,env){
   if(!owner||!request.headers.get('oai-authenticated-user-email'))return response({error:'請先登入。'},401);
   if(!env.DB)return response({error:'同步暫時無法使用。'},503);
   try{
+    const characterResult=await env.DB.prepare('SELECT id,name FROM maple_characters WHERE owner=? ORDER BY rowid').bind(owner).all();
+    const characters=[DEFAULT_CHARACTER,...(characterResult.results||[])];
+    const knownCharacter=row=>characters.some(character=>character.id===characterId(row));
     if(request.method==='GET'){
       const result=await env.DB.prepare('SELECT payload,revision FROM maple_entries WHERE owner=? AND deleted=0').bind(owner).all();
-      const rows=result.results||[];return response({entries:rows.map(r=>validateEntry(JSON.parse(r.payload))),versions:Object.fromEntries(rows.map(r=>[JSON.parse(r.payload).id,r.revision]))});
+      const rows=result.results||[];return response({characters,entries:rows.map(r=>validateEntry(JSON.parse(r.payload))),versions:Object.fromEntries(rows.map(r=>[JSON.parse(r.payload).id,r.revision]))});
     }
     if(request.method!=='POST')return response({error:'不支援此操作。'},405);
     if(request.headers.get('origin')!==new URL(request.url).origin)return response({error:'來源不符。'},403);
@@ -16,9 +19,17 @@ export async function handleApi(request,env){
     if(Number(request.headers.get('content-length')||0)>5000000)return response({error:'資料過大。'},413);
     const text=await request.text();if(text.length>5000000)return response({error:'資料過大。'},413);
     const body=JSON.parse(text);
+    if(body.type==='create-character'){
+      let character;try{character=validateCharacter(body.character);}catch(error){return response({error:error.message},400);}
+      if(characters.length>=100)return response({error:'最多建立 100 個角色。'},409);
+      if(characters.some(c=>c.id===character.id||c.name.toLocaleLowerCase()===character.name.toLocaleLowerCase()))return response({error:'角色已存在。'},409);
+      const result=await env.DB.prepare('INSERT INTO maple_characters (owner,id,name) VALUES (?,?,?) ON CONFLICT DO NOTHING').bind(owner,character.id,character.name).run();
+      return changes(result)?response({ok:true,character}):response({error:'角色已存在。'},409);
+    }
     if(body.type==='import'){
       if(!Array.isArray(body.entries)||body.entries.length>LIMIT)return response({error:'備份紀錄過多。'},400);
       const entries=body.entries.map(validateEntry);
+      if(entries.some(row=>!knownCharacter(row)))return response({error:'找不到角色。'},400);
       if(new Set(entries.map(r=>r.id)).size!==entries.length)return response({error:'備份內含重複紀錄。'},400);
       const count=await env.DB.prepare('SELECT COUNT(*) AS total FROM maple_entries WHERE owner=?').bind(owner).first();
       const existing=await env.DB.prepare('SELECT id FROM maple_entries WHERE owner=?').bind(owner).all();
@@ -34,6 +45,8 @@ export async function handleApi(request,env){
     if(!Number.isSafeInteger(body.expectedVersion)||body.expectedVersion<0)return response({error:'缺少紀錄版本，請重新整理。'},400);
     if(body.type==='upsert'){
       const row=validateEntry(body.entry);if(!CATEGORIES.includes(row.category))return response({error:'請選擇新的分類。'},400);let result;
+      if(!knownCharacter(row))return response({error:'找不到角色。'},400);
+      if(body.expectedVersion>0){const existing=await env.DB.prepare('SELECT payload FROM maple_entries WHERE owner=? AND id=?').bind(owner,row.id).first();if(existing&&characterId(JSON.parse(existing.payload))!==characterId(row))return response({error:'不可變更紀錄所屬角色。'},409);}
       if(body.expectedVersion===0)result=await env.DB.prepare('INSERT INTO maple_entries (owner,id,payload,revision,deleted) SELECT ?,?,?,1,0 WHERE (SELECT COUNT(*) FROM maple_entries WHERE owner=?) < ? ON CONFLICT(owner,id) DO NOTHING').bind(owner,row.id,JSON.stringify(row),owner,LIMIT).run();
       else result=await env.DB.prepare('UPDATE maple_entries SET payload=?,revision=revision+1 WHERE owner=? AND id=? AND revision=? AND deleted=0').bind(JSON.stringify(row),owner,row.id,body.expectedVersion).run();
       if(!changes(result))return response({error:'其他裝置已更新這筆紀錄，請重新開啟後修改。'},409);

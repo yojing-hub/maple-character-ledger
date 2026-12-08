@@ -41,3 +41,20 @@ test('讀取舊雲端紀錄會顯示新分類，版本與金額不變',async()=>
  assert.equal((await a({type:'upsert',entry:row({id:'old-other',category:'其他'}),expectedVersion:0})).status,400);
  DB.close();
 });
+
+test('角色名單跨裝置同步，舊紀錄保留且新角色不能移走舊帳目',async()=>{
+ const DB=openTestDatabase();const env={DB};const a=client(env,'alice'),b=client(env,'alice'),other=client(env,'bob');
+ await a({type:'upsert',entry:row(),expectedVersion:0});
+ assert.deepEqual((await a()).data.characters,[{id:'sumiti',name:'蘇迷媞'}]);
+ assert.equal((await a({type:'create-character',character:{id:'second-role',name:'第二隻角色'}})).status,200);
+ assert.equal((await b()).data.characters[1].name,'第二隻角色');assert.equal((await other()).data.characters.length,1);
+ assert.equal((await a({type:'create-character',character:{id:'duplicate',name:'第二隻角色'}})).status,409);
+ assert.equal((await a({type:'create-character',character:{id:'bad',name:'  '}})).status,400);
+ const second=row({id:'second-entry',characterId:'second-role',currency:'TWD',amount:'10050'});
+ assert.equal((await b({type:'upsert',entry:second,expectedVersion:0})).status,200);
+ assert.equal((await other({type:'upsert',entry:second,expectedVersion:0})).status,400);
+ assert.equal((await a({type:'upsert',entry:row({characterId:'second-role'}),expectedVersion:1})).status,409);
+ assert.equal((await a({type:'import',entries:[row({id:'invalid',characterId:'unknown'})]})).status,400);
+ const read=(await a()).data;assert.equal(read.entries.length,2);assert.deepEqual(read.entries.find(r=>r.id==='entry-1'),row());assert.equal(read.versions['entry-1'],1);
+ DB.close();
+});
