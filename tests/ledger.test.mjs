@@ -35,6 +35,25 @@ test('正確顯示負淨花費、超大楓幣數字及新臺幣分',()=>{
  assert.equal(formatAmount(123456789n,'MESO',{compact:true}),'1.23 億');assert.equal(formatAmount(25000n,'MESO',{compact:true}),'2.5 萬');
  assert.equal(formatAmount(100000001n,'MESO'),'100,000,001');assert.equal(validDate('2026-02-30'),false);assert.equal(validDate('2028-02-29'),true);
 });
+
+test('賭博分類的收支總額依全部篩選重算，兩種幣別不混算',()=>{
+ const rows=[
+  row({id:'bet-cost',category:'賭博',currency:'TWD',amount:'120050'}),
+  row({id:'bet-win',category:'賭博',currency:'TWD',type:'income',amount:'50025'}),
+  row({id:'meso-cost',category:'賭博',amount:'900000000'}),
+  row({id:'meso-win',category:'賭博',type:'income',amount:'1200000000'}),
+  row({id:'equipment',currency:'TWD',amount:'999999'}),
+  row({id:'last-month',category:'賭博',currency:'TWD',amount:'999999',date:'2026-11-08'})
+ ];
+ const filters={month:'2026-12',category:'賭博'};
+ const summary=(currency,extra={})=>summarize(filterEntries(rows,{...filters,...extra}),currency);
+ assert.deepEqual(summary('TWD'),{expense:120050n,income:50025n,net:70025n});
+ assert.deepEqual(summary('MESO'),{expense:900000000n,income:1200000000n,net:-300000000n});
+ assert.deepEqual(summary('TWD',{type:'income'}),{expense:0n,income:50025n,net:-50025n});
+ assert.deepEqual(summary('MESO',{type:'expense'}),{expense:900000000n,income:0n,net:900000000n});
+ assert.deepEqual(summary('MESO',{currency:'TWD'}),{expense:0n,income:0n,net:0n});
+ assert.deepEqual(summary('TWD',{query:'找不到'}),{expense:0n,income:0n,net:0n});
+});
 test('使用者文字不會成為 HTML；匯出 CSV 保護試算表公式',()=>{
  assert.equal(escapeHtml('<img src=x onerror="alert(1)">'),'&lt;img src=x onerror=&quot;alert(1)&quot;&gt;');
  const csv=csvData([row({title:'=1+1',note:'\t@SUM(1,2)',currency:'TWD',amount:'10050'})]);

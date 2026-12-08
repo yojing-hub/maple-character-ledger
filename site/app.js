@@ -33,13 +33,14 @@ async function writeCloud(body){
 }
 function notify(message,canUndo=false){clearTimeout(toastTimer);$('toast-text').textContent=message;$('undo-button').hidden=!canUndo;$('toast').hidden=false;toastTimer=setTimeout(()=>{$('toast').hidden=true;undo=null;},canUndo?15000:5000);}
 function render(){
+  const rows=filterEntries(entries,filters);
   const periodRows=filterEntries(entries,{month:filters.month});
   for(const [currency,prefix] of [['TWD','twd'],['MESO','meso']]){
-    const stats=summarize(periodRows,currency);
+    const stats=summarize(rows,currency);
     for(const kind of ['net','expense','income']){const el=$(prefix+'-'+kind);el.textContent=formatAmount(stats[kind],currency,{compact:currency==='MESO'});el.title=currency==='MESO'?formatAmount(stats[kind],currency)+' 楓幣':formatAmount(stats[kind],currency);}
     $(prefix+'-net').classList.toggle('negative',stats.net<0n);
   }
-  const rows=filterEntries(entries,filters);$('record-count').textContent=rows.length+' 筆';$('csv-button').disabled=!rows.length;
+  $('record-count').textContent=rows.length+' 筆';$('csv-button').disabled=!rows.length;
   if(!rows.length){const filtered=Boolean(filters.query||filters.category||filters.currency||filters.type);$('records-list').innerHTML=`<p class="empty-state">${filtered?'找不到紀錄':'尚無紀錄'}</p>`;}
   else $('records-list').innerHTML=`<table class="records-table"><thead><tr><th>日期</th><th>項目／分類</th><th>金額</th><th><span class="sr-only">操作</span></th></tr></thead><tbody>${rows.map(row=>`<tr><td class="entry-date">${escapeHtml(row.date.slice(5).replace('-','/'))}<small>${row.date.slice(0,4)}</small></td><td><b class="entry-title">${escapeHtml(row.title)}</b><div class="entry-tags">${categoryBadge(row.category)}${row.type==='income'?'<span class="type-tag">收入</span>':''}</div>${row.note?`<span class="entry-note">${escapeHtml(row.note)}</span>`:''}</td><td class="entry-money ${row.type==='income'?'income':''}" title="${escapeHtml(formatAmount(row.amount,row.currency))}${row.currency==='MESO'?' 楓幣':''}">${row.type==='income'?'+':'−'} ${formatAmount(row.amount,row.currency,{compact:row.currency==='MESO'})}<small>${row.currency==='MESO'?'楓幣':'新臺幣'}</small></td><td><div class="row-actions"><button class="icon-button" data-action="edit" data-id="${row.id}" aria-label="編輯${escapeHtml(row.title)}">${icon('edit')}</button><button class="icon-button" data-action="delete" data-id="${row.id}" aria-label="刪除${escapeHtml(row.title)}">${icon('trash')}</button></div></td></tr>`).join('')}</tbody></table>`;
   renderChart(periodRows);updateState();
